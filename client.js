@@ -70,14 +70,14 @@ window.__ModuleLoader__.load({
     const zh = {
       choose: '选择模型', effort: '思考等级', team: '智能体团队', teamHint: '共享任务板协调多个智能体分工与进度', teamCost: '复杂任务更佳，token 开销更多', teamConfirm: '可能影响任务协作，\n增加后续用量开销，再次点击确认', teamTurningOn: '正在开启团队…', teamTurningOff: '正在关闭团队…', teamOn: '已开启智能体团队', teamOff: '已关闭智能体团队', teamFail: '切换团队模式失败，请稍后再试', teamBusy: '模型正在输出，稍后再试', teamUnavailable: '此会话不能切换团队模式',
       reset: '重置为默认', warning: '更快消耗使用额度', model: '切换模型', back: '返回',
-      loading: '正在加载模型', empty: '没有可用模型', unsupported: '此模型未提供思考等级', persistentLabel: '持续', persistentUsage: '适合的任务自动续做', persistentBusy: '会话正在运行，结束后可开启持续',
+      loading: '正在加载模型', empty: '没有可用模型', unsupported: '此模型未提供思考等级', persistentLabel: 'Persistent', persistentUsage: '适合的任务自动续做', persistentHold: '继续按住即可启用', persistentBusy: '会话正在运行，结束后可开启持续',
       retry: '重试', busy: '正在切换', failed: '切换失败', unavailable: '此会话不能切换模型',
       working: 'Working', elapsedHour: '小时', elapsedMinute: '分钟', elapsedSecond: '秒'
     };
     const en = {
       choose: 'Select model', effort: 'Reasoning effort', team: 'Agent teamwork', teamHint: 'Coordinates member tasks and progress on a shared board', teamCost: 'Better for complex tasks, with higher token use', teamConfirm: 'This may affect collaboration and increase later token use.\nClick again to confirm', teamTurningOn: 'Turning teamwork on…', teamTurningOff: 'Turning teamwork off…', teamOn: 'Agent teamwork on', teamOff: 'Agent teamwork off', teamFail: 'Could not switch teamwork, try again later', teamBusy: 'The model is still replying. Try again in a moment', teamUnavailable: 'Team mode is unavailable in this session',
       reset: 'Reset to default', warning: 'Consumes usage quota faster', model: 'Switch model', back: 'Back',
-      loading: 'Loading models', empty: 'No available models', unsupported: 'No reasoning levels for this model', persistentLabel: 'Persistent', persistentUsage: 'Continue suitable tasks', persistentBusy: 'Wait for this turn to finish before enabling Persistent',
+      loading: 'Loading models', empty: 'No available models', unsupported: 'No reasoning levels for this model', persistentLabel: 'Persistent', persistentUsage: 'Continue suitable tasks', persistentHold: 'Keep holding to enable', persistentBusy: 'Wait for this turn to finish before enabling Persistent',
       retry: 'Retry', busy: 'Switching', failed: 'Selection failed', unavailable: 'Model selection unavailable',
       working: 'Working', elapsedHour: 'h', elapsedMinute: 'm', elapsedSecond: 's'
     };
@@ -85,9 +85,41 @@ window.__ModuleLoader__.load({
     const order = ['off', 'low', 'high', 'max'];
     const persistentMode = 'persistent';
     const persistentHoldMs = 1000;
+    const persistentSettleMs = 240;
+    const persistentEntrySweepMs = 700;
+    const persistentReturnMs = 180;
     const popupWidth = 255;
     const popupHeight = 97;
     const infinityPath = 'M12 12c-2.3-2.8-3.7-4-5.7-4a4 4 0 0 0 0 8c2 0 3.4-1.2 5.7-4s3.7-4 5.7-4a4 4 0 0 1 0 8c-2 0-3.4-1.2-5.7-4Z';
+    const circleCurve = .55228475;
+    const cssPath = d => `path('${d}')`;
+    // Match the Bézier segment order across all silhouettes so the same path
+    // can be morphed in either direction without replacing either circle.
+    function separatedKnobs(x, r, end = 52, endR = 14) {
+      const k = r * circleCurve, l = endR * circleCurve;
+      const left = x - r, right = x + r, near = end - endR, far = end + endR;
+      return cssPath(`M${left} 18
+        C${left} ${18-k} ${x-k} ${18-r} ${x} ${18-r}
+        C${x+k} ${18-r} ${right} ${18-k} ${right} 18
+        C${right} 18 ${near} 18 ${near} 18
+        C${near} ${18-l} ${end-l} ${18-endR} ${end} ${18-endR}
+        C${end+l} ${18-endR} ${far} ${18-l} ${far} 18
+        C${far} ${18+l} ${end+l} ${18+endR} ${end} ${18+endR}
+        C${end-l} ${18+endR} ${near} ${18+l} ${near} 18
+        C${near} 18 ${right} 18 ${right} 18
+        C${right} ${18+k} ${x+k} ${18+r} ${x} ${18+r}
+        C${x-k} ${18+r} ${left} ${18+k} ${left} 18Z`.replace(/\s+/g, ' '));
+    }
+    function endpointSilhouette(x, rx, ry = rx) {
+      const dx = rx * circleCurve, dy = ry * circleCurve;
+      const l = x - rx, r = x + rx, t = 18 - ry, b = 18 + ry;
+      const top = `C${x} ${t} ${x} ${t} ${x} ${t}`;
+      const bottom = `C${x} ${b} ${x} ${b} ${x} ${b}`;
+      return cssPath(`M${l} 18 C${l} ${18-dy} ${x-dx} ${t} ${x} ${t}
+        ${top} ${top} ${top} C${x+dx} ${t} ${r} ${18-dy} ${r} 18
+        C${r} ${18+dy} ${x+dx} ${b} ${x} ${b} ${bottom} ${bottom} ${bottom}
+        C${x-dx} ${b} ${l} ${18+dy} ${l} 18Z`.replace(/\s+/g, ' '));
+    }
     const workingStyles = `
       .dsh-codex-slider-working{
         box-sizing:border-box;width:max-content;max-width:calc(100% - 24px);margin-inline:auto;flex-shrink:0;
@@ -176,6 +208,9 @@ window.__ModuleLoader__.load({
       .dsh-codex-reasoning-effort-slider-knob{position:absolute;z-index:2;left:calc((100% - 28px)*var(--dsh-codex-reasoning-effort-slider-pos,0));top:-2px;width:28px;height:28px;border-radius:50%;background:#fff;pointer-events:auto;cursor:grab;transform:scale(1);transition:left .18s cubic-bezier(.2,.8,.2,1),transform .14s ease,opacity .12s ease}
       .dsh-codex-reasoning-effort-slider-knob:hover,.dsh-codex-reasoning-effort-slider-rail.dragging .dsh-codex-reasoning-effort-slider-knob{transform:scale(1.08)}
       .dsh-codex-reasoning-effort-slider-rail.dragging .dsh-codex-reasoning-effort-slider-knob{cursor:grabbing}
+      .dsh-codex-reasoning-effort-slider-rail.dragging .dsh-codex-reasoning-effort-slider-knob{transition-duration:.09s,.14s,.12s}
+      .dsh-codex-reasoning-effort-slider-rail.dragging .dsh-codex-reasoning-effort-slider-fill{transition-duration:.09s}
+      .dsh-codex-reasoning-effort-slider-rail.dragging .dsh-codex-reasoning-effort-slider-sparks{transition-duration:.09s,.25s}
       .dsh-codex-reasoning-effort-slider-burst{position:absolute;left:calc(100% - 41px);top:-13px;width:52px;height:52px;pointer-events:none;z-index:4}
       .dsh-codex-reasoning-effort-slider-popup{width:255px;border-radius:16px;box-shadow:inset 0 0 0 .5px var(--dsw-alias-border-l1),var(--dsw-elevation-panel)}
       .dsh-codex-reasoning-effort-slider-main{height:97px}
@@ -186,14 +221,42 @@ window.__ModuleLoader__.load({
       .dsh-codex-reasoning-effort-slider-rail{top:60px;height:24px;transition:right .22s cubic-bezier(.2,.8,.2,1)}
       .dsh-codex-reasoning-effort-slider-main.has-persistent .dsh-codex-reasoning-effort-slider-rail{right:47px}
       .dsh-codex-reasoning-effort-slider-popup.persistent .dsh-codex-reasoning-effort-slider-rail{right:26px;border-radius:16px}
+      .dsh-codex-reasoning-effort-slider-popup.settling .dsh-codex-reasoning-effort-slider-rail{transition-duration:var(--slider-settle-duration)}
       .dsh-codex-reasoning-effort-slider-popup.persistent .dsh-codex-reasoning-effort-slider-fill,.dsh-codex-reasoning-effort-slider-popup.persistent .dsh-codex-reasoning-effort-slider-sparks{width:100%;border-radius:inherit}
+      .dsh-codex-reasoning-effort-slider-popup:is(.holding,.committing,.settling) .dsh-codex-reasoning-effort-slider-rail :is(.dsh-codex-reasoning-effort-slider-fill,.dsh-codex-reasoning-effort-slider-sparks){width:100%;border-radius:inherit;transition:opacity .18s ease}
+      .dsh-codex-reasoning-effort-slider-popup.holding .dsh-codex-reasoning-effort-slider-rail :is(.dsh-codex-reasoning-effort-slider-fill,.dsh-codex-reasoning-effort-slider-sparks){animation:dsh-codex-slider-fill-approach var(--slider-hold-duration) linear both}
+      @keyframes dsh-codex-slider-fill-approach{
+        0%{width:var(--slider-fill-origin,100%);animation-timing-function:cubic-bezier(.24,.71,.31,1)}
+        6%{width:var(--slider-fill-approach,100%);animation-timing-function:cubic-bezier(.2,.65,.33,1)}
+        14%,100%{width:100%}
+      }
+      .dsh-codex-reasoning-effort-slider-popup.returning .dsh-codex-reasoning-effort-slider-rail :is(.dsh-codex-reasoning-effort-slider-fill,.dsh-codex-reasoning-effort-slider-sparks){transition:opacity .18s ease;animation:dsh-codex-slider-fill-return var(--slider-return-duration) cubic-bezier(.24,.68,.35,1) both}
+      .dsh-codex-reasoning-effort-slider-popup.returning .dsh-codex-reasoning-effort-slider-rail[data-effort="off"] .dsh-codex-reasoning-effort-slider-fill{opacity:1}
+      @keyframes dsh-codex-slider-fill-return{
+        0%{width:var(--slider-fill-return-from,100%)}
+        32%{width:var(--slider-fill-separated,100%)}
+        100%{width:var(--slider-fill-return-to,100%)}
+      }
+      .dsh-codex-reasoning-effort-slider-popup:is(.holding,.committing) .dsh-codex-reasoning-effort-slider-fill::before{opacity:0;animation-play-state:paused}
       .dsh-codex-reasoning-effort-slider-fill{isolation:isolate}
       .dsh-codex-reasoning-effort-slider-rail::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;background:linear-gradient(99deg,#37205d 0%,#7659a9 32%,#532f82 57%,#341955 77%,#59378a 100%);background-size:170% 100%;transition:opacity .26s ease;animation:dsh-codex-reasoning-effort-slider-colorflow 4.8s ease-in-out infinite alternate paused}
       .dsh-codex-reasoning-effort-slider-popup.persistent .dsh-codex-reasoning-effort-slider-rail::after{opacity:1;animation-play-state:running}
+      .dsh-codex-reasoning-effort-slider-sweep{position:absolute;z-index:1;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none}
+      .dsh-codex-reasoning-effort-slider-sweep::before{
+        content:"";position:absolute;inset:0 auto 0 0;width:54%;opacity:0;
+        background:linear-gradient(102deg,transparent 5%,#b595ff32 37%,#ebdcffb0 59%,#c7a7ff75 69%,transparent 100%)
+      }
+      .dsh-codex-reasoning-effort-slider-popup.entry-sweep .dsh-codex-reasoning-effort-slider-sweep::before{animation:dsh-codex-slider-rail-release var(--slider-entry-sweep-duration) linear both}
+      @keyframes dsh-codex-slider-rail-release{
+        0%{transform:translateX(187%);opacity:0}
+        22%{opacity:.82}
+        69%{opacity:.46}
+        100%{transform:translateX(-96%);opacity:0}
+      }
       .dsh-codex-reasoning-effort-slider-popup.persistent .dsh-codex-reasoning-effort-slider-sparks{opacity:1}
       .dsh-codex-reasoning-effort-slider-sparks{z-index:1}
       .dsh-codex-reasoning-effort-slider-popup.persistent .dsh-codex-reasoning-effort-slider-dot,.dsh-codex-reasoning-effort-slider-popup.persistent .dsh-codex-reasoning-effort-slider-knob{opacity:0;pointer-events:none}
-      .dsh-codex-reasoning-effort-slider-popup.persistent .dsh-codex-reasoning-effort-slider-heading,.dsh-codex-reasoning-effort-slider-popup.holding .dsh-codex-reasoning-effort-slider-heading{color:#7839b6;color:light-dark(#7839b6,#c098f5)}
+      .dsh-codex-reasoning-effort-slider-popup:is(.persistent,.holding,.committing) .dsh-codex-reasoning-effort-slider-heading{color:#7839b6;color:light-dark(#7839b6,#c098f5)}
       .dsh-codex-reasoning-effort-slider-trigger.persistent .dsh-codex-reasoning-effort-slider-trigger-effort{color:#c098f5}
       .dsh-codex-reasoning-effort-slider-endpoint{position:absolute;z-index:3;right:12px;top:58px;display:grid;place-items:center;width:28px;height:28px;padding:0;border-radius:50%;background:#fff;color:#666;transition:color .16s ease,transform .16s ease}
       .dsh-codex-reasoning-effort-slider-endpoint:hover{transform:scale(1.06)}
@@ -201,10 +264,70 @@ window.__ModuleLoader__.load({
       .dsh-codex-reasoning-effort-slider-endpoint[aria-pressed=true]{color:#54298d}
       .dsh-codex-reasoning-effort-slider-popup.latching .dsh-codex-reasoning-effort-slider-endpoint{animation:dsh-codex-slider-latch .28s cubic-bezier(.2,.8,.3,1)}
       @keyframes dsh-codex-slider-latch{0%,100%{transform:scale(1)}45%{transform:scale(1.25)}}
-      .dsh-codex-reasoning-effort-slider-popup.holding .dsh-codex-reasoning-effort-slider-knob{left:calc(100% - 20px);transform:scale(1.08)}
-      .dsh-codex-reasoning-effort-slider-popup.holding .dsh-codex-reasoning-effort-slider-endpoint .dsh-codex-reasoning-effort-slider-tooltip{opacity:0;visibility:hidden}
+      .dsh-codex-reasoning-effort-slider-merge{
+        --slider-knobs-apart:${separatedKnobs(17, 15.12)};
+        --slider-knobs-joined:path('M14 18C14 9.44 20.94 2.5 29.5 2.5C36 2.5 39.5 6.2 43.4 6.7C46.4 7.1 47.8 4.4 49.7 4.3C50.5 4.1 51.4 4 52 4C59.73 4 66 10.27 66 18C66 25.73 59.73 32 52 32C51.4 32 50.5 31.9 49.7 31.7C47.8 31.6 46.4 28.9 43.4 29.3C39.5 29.8 36 33.5 29.5 33.5C20.94 33.5 14 26.56 14 18Z');
+        --slider-knobs-charged:path('M16 18C16 9.44 22.94 2.5 31.5 2.5C37.8 2.5 40 5.5 44.3 6.15C47 6.6 48.7 4.5 50.5 4.2C51 4.05 51.5 4 52 4C59.73 4 66 10.27 66 18C66 25.73 59.73 32 52 32C51.5 32 51 31.95 50.5 31.8C48.7 31.5 47 29.4 44.3 29.85C40 30.5 37.8 33.5 31.5 33.5C22.94 33.5 16 26.56 16 18Z');
+        --slider-knobs-overshoot:${endpointSilhouette(49, 19.5, 18)};
+        --slider-knobs-rebound:${endpointSilhouette(52.3, 13.5, 13.6)};
+        --slider-knobs-locked:${endpointSilhouette(52, 14)};
+        position:absolute;z-index:2;right:8px;bottom:7px;width:70px;height:36px;pointer-events:none;overflow:visible;
+        visibility:hidden
+      }
+      .dsh-codex-reasoning-effort-slider-merge path{d:var(--slider-knobs-apart)}
+      .dsh-codex-reasoning-effort-slider-popup.joined .dsh-codex-reasoning-effort-slider-merge{visibility:visible}
+      .dsh-codex-reasoning-effort-slider-popup:is(.holding,.committing,.settling) .dsh-codex-reasoning-effort-slider-merge path{d:var(--slider-knobs-charged)}
+      .dsh-codex-reasoning-effort-slider-popup.holding .dsh-codex-reasoning-effort-slider-merge path{animation:dsh-codex-slider-merge-charge var(--slider-hold-duration) cubic-bezier(.2,.65,.33,1) both}
+      @keyframes dsh-codex-slider-merge-charge{
+        0%{d:var(--slider-knobs-origin,var(--slider-knobs-apart));animation-timing-function:cubic-bezier(.24,.71,.31,1)}
+        6%{d:var(--slider-knobs-approach,var(--slider-knobs-joined));animation-timing-function:cubic-bezier(.2,.65,.33,1)}
+        14%{d:var(--slider-knobs-joined)}
+        42%,100%{d:var(--slider-knobs-charged)}
+      }
+      .dsh-codex-reasoning-effort-slider-popup.joined .dsh-codex-reasoning-effort-slider-knob{visibility:hidden}
+      .dsh-codex-reasoning-effort-slider-popup.joined .dsh-codex-reasoning-effort-slider-endpoint{background:transparent;opacity:1;transform:none;pointer-events:none}
+      .dsh-codex-reasoning-effort-slider-popup.joined .dsh-codex-reasoning-effort-slider-endpoint .dsh-codex-reasoning-effort-slider-tooltip{opacity:0;visibility:hidden}
+      .dsh-codex-reasoning-effort-slider-popup.settling .dsh-codex-reasoning-effort-slider-merge path{animation:dsh-codex-slider-merge-lock var(--slider-settle-duration) cubic-bezier(.22,.7,.36,1) both}
+      @keyframes dsh-codex-slider-merge-lock{
+        0%{d:var(--slider-knobs-charged)}
+        34%{d:var(--slider-knobs-overshoot)}
+        76%{d:var(--slider-knobs-rebound)}
+        100%{d:var(--slider-knobs-locked)}
+      }
+      .dsh-codex-reasoning-effort-slider-popup.returning .dsh-codex-reasoning-effort-slider-merge path{
+        d:var(--slider-knobs-return-to,var(--slider-knobs-apart));
+        animation:dsh-codex-slider-merge-return var(--slider-return-duration) cubic-bezier(.24,.68,.35,1) both
+      }
+      @keyframes dsh-codex-slider-merge-return{
+        0%{d:var(--slider-knobs-return-from,var(--slider-knobs-charged))}
+        32%{d:var(--slider-knobs-separated,var(--slider-knobs-apart))}
+        100%{d:var(--slider-knobs-return-to,var(--slider-knobs-apart))}
+      }
+      .dsh-codex-reasoning-effort-slider-popup.holding .dsh-codex-reasoning-effort-slider-heading{
+        color:transparent;background:linear-gradient(90deg,light-dark(#7839b6,#c098f5) 48%,var(--dsw-alias-label-secondary) 52%) 100% 0/200% 100%;
+        background-clip:text;animation:dsh-codex-slider-hold-text var(--slider-hold-duration) linear both
+      }
+      @keyframes dsh-codex-slider-hold-text{from{background-position:100% 0}to{background-position:0 0}}
       .dsh-codex-reasoning-effort-slider-endpoint>.dsh-codex-reasoning-effort-slider-icon{width:17px;height:17px;stroke-width:1.9}
+      .dsh-codex-reasoning-effort-slider-charge{stroke:#54298d;clip-path:inset(0)}
+      .dsh-codex-reasoning-effort-slider-popup.holding .dsh-codex-reasoning-effort-slider-charge{animation:dsh-codex-slider-hold-icon var(--slider-hold-duration) linear both}
+      @keyframes dsh-codex-slider-hold-icon{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+      .dsh-codex-reasoning-effort-slider-popup:is(.settling,.returning) .dsh-codex-reasoning-effort-slider-model{animation:dsh-codex-slider-copy-in .13s ease-out both}
+      @keyframes dsh-codex-slider-copy-in{from{opacity:.7}to{opacity:1}}
       @media(prefers-reduced-motion:reduce){.dsh-codex-reasoning-effort-slider-rail,.dsh-codex-reasoning-effort-slider-endpoint{transition:none}}
+      @media(prefers-reduced-motion:reduce){
+        .dsh-codex-reasoning-effort-slider-popup:is(.holding,.returning) .dsh-codex-reasoning-effort-slider-rail :is(.dsh-codex-reasoning-effort-slider-fill,.dsh-codex-reasoning-effort-slider-sparks),
+        .dsh-codex-reasoning-effort-slider-popup.joined .dsh-codex-reasoning-effort-slider-merge,
+        .dsh-codex-reasoning-effort-slider-merge,
+        .dsh-codex-reasoning-effort-slider-popup:is(.holding,.settling,.returning) .dsh-codex-reasoning-effort-slider-merge path,
+        .dsh-codex-reasoning-effort-slider-merge path,
+        .dsh-codex-reasoning-effort-slider-popup.holding .dsh-codex-reasoning-effort-slider-heading,
+        .dsh-codex-reasoning-effort-slider-popup.holding .dsh-codex-reasoning-effort-slider-charge,
+        .dsh-codex-reasoning-effort-slider-popup:is(.settling,.returning) .dsh-codex-reasoning-effort-slider-model,
+        .dsh-codex-reasoning-effort-slider-popup.entry-sweep .dsh-codex-reasoning-effort-slider-sweep::before{animation:none;transition:none}
+        .dsh-codex-reasoning-effort-slider-popup.holding .dsh-codex-reasoning-effort-slider-heading{background-position:0 0}
+        .dsh-codex-reasoning-effort-slider-popup.settling .dsh-codex-reasoning-effort-slider-merge path{d:var(--slider-knobs-locked)}
+      }
       .dsh-codex-reasoning-effort-slider-tooltip{position:absolute;bottom:calc(100% + 4px);padding:6px 9px;white-space:nowrap;background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-panel);border-radius:8px;font-size:12px;line-height:18px;text-align:center;color:var(--dsw-alias-label-primary);opacity:0;pointer-events:none;transition:opacity .12s;z-index:130}
       .dsh-codex-reasoning-effort-slider-tooltip span{color:var(--dsw-alias-label-secondary)}
       .dsh-codex-reasoning-effort-slider-fast .dsh-codex-reasoning-effort-slider-tooltip span{display:block}
@@ -357,6 +480,7 @@ window.__ModuleLoader__.load({
       const [preview, setPreview] = useState(null);
       const globalPersistent = useSyncExternalStore(subscribePersistent, persistentSnapshot, persistentSnapshot);
       const [holdPhase, setHoldPhase] = useState('idle');
+      const [entrySweep, setEntrySweep] = useState(false);
       const [hovered, setHovered] = useState(-1);
       const [dragging, setDragging] = useState(false);
       const [message, setMessage] = useState(false);
@@ -378,11 +502,13 @@ window.__ModuleLoader__.load({
       useEffect(() => { setFast(teamOn); }, [teamOn]);
       const rootRef = useRef(null), popupRef = useRef(null), railRef = useRef(null);
       const canvasRef = useRef(null), burstRef = useRef(null), triggerRef = useRef(null);
+      const knobRef = useRef(null), endpointRef = useRef(null), mergeRef = useRef(null), fillRef = useRef(null);
       const previewRef = useRef(null), dragRef = useRef(false), dragPointerRef = useRef(null), mountedRef = useRef(true);
       const busyRef = useRef(false);
       const lockedRef = useRef(false);
       const pendingRef = useRef(null);
       const holdTimerRef = useRef(0);
+      const returnTimerRef = useRef(0);
       const latchTimersRef = useRef([]);
       const animationTimersRef = useRef([]);
       const confirmTimerRef = useRef(0);
@@ -399,7 +525,12 @@ window.__ModuleLoader__.load({
       const modeIdentity = canPersist && sessionId != null && model
         ? JSON.stringify([sessionId, group?.id, model.id]) : null;
       const savedPersistent = savedEffort === 'max' && modeKey !== null && globalPersistent;
-      const displayed = preview || (savedPersistent ? persistentMode : savedEffort);
+      const holding = holdPhase === 'holding';
+      const charging = holding || holdPhase === 'committing';
+      const settling = holdPhase === 'settling' && savedPersistent;
+      const returning = holdPhase === 'returning';
+      const joined = charging || settling || returning;
+      const displayed = charging ? 'max' : preview || (savedPersistent ? persistentMode : savedEffort);
       const persistent = displayed === persistentMode;
       const index = Math.max(0, efforts.findIndex(e => e.id === displayed));
       const fraction = persistent ? 1 : efforts.length > 1 ? index / (efforts.length - 1) : 0;
@@ -411,12 +542,19 @@ window.__ModuleLoader__.load({
       const running = Boolean(locked || state.pending);
       const disabled = Boolean(locked || !available || running);
       const motion = useRef({ speed: 0, from: 0, target: 0, changedAt: 0, travel: 0, burst: 0 });
-      latest.current = { open: present, fast, ultra, persistent, pane, disabled, modeKey, modeIdentity, sessionRunning };
+      latest.current = { open: present, popupOpen: open, fast, ultra, persistent, pane, disabled, modeKey, modeIdentity, sessionRunning };
 
-      useEffect(() => () => {
-        clearTimeout(holdTimerRef.current);
-        latchTimersRef.current.forEach(clearTimeout);
-      }, [modeIdentity]);
+      useLayoutEffect(() => {
+        discardDrag();
+        setHoldPhase('idle');
+        setEntrySweep(false);
+        return () => {
+          clearTimeout(holdTimerRef.current);
+          clearTimeout(returnTimerRef.current);
+          holdTimerRef.current = 0;
+          latchTimersRef.current.forEach(clearTimeout);
+        };
+      }, [modeIdentity, pane]);
 
       async function setPersistent(enabled) {
         try {
@@ -479,11 +617,10 @@ window.__ModuleLoader__.load({
           setTimeout(() => { if (mountedRef.current) setMessage(false); }, 1800)
         ];
       }
-      function showEffort(id) {
-        const before = previewRef.current || (savedPersistent ? persistentMode : savedEffort);
+      function showEffort(id, announceUltra = false) {
         previewRef.current = id;
         setPreview(id);
-        if (id === 'max' && before !== 'max' && before !== persistentMode) enterUltra();
+        if (id === 'max' && announceUltra && savedEffort !== 'max') enterUltra();
         else if (id !== 'max') {
           animationTimersRef.current.forEach(clearTimeout);
           motion.current.burst = 0;
@@ -538,13 +675,15 @@ window.__ModuleLoader__.load({
       }
       async function chooseEffort(id) {
         if (!selection || busyRef.current || !efforts.some(e => e.id === id)) return;
+        discardDrag();
         latchTimersRef.current.forEach(clearTimeout);
-        setHoldPhase('idle');
+        setEntrySweep(false);
+        setHoldPhase(phase => phase === 'returning' ? phase : 'idle');
         if (globalPersistent && !(await setPersistent(false))) return;
         if (!mountedRef.current || latest.current.modeIdentity !== modeIdentity) return;
         // 运行中不落盘：先记住用户的意图，回合结束后由轮询 effect 补提交。
         // 否则宿主把旧档位的 thinking 块写进历史、新档位发下一次请求，API 直接 400。
-        showEffort(id);
+        showEffort(id, true);
         if (id === savedEffort) {
           pendingRef.current = null;
           previewRef.current = null;
@@ -557,6 +696,10 @@ window.__ModuleLoader__.load({
       }
       function close() {
         discardDrag();
+        latchTimersRef.current.forEach(clearTimeout);
+        clearTimeout(returnTimerRef.current);
+        setHoldPhase('idle');
+        setEntrySweep(false);
         setOpen(false);
         clearTimeout(noticeTimerRef.current);
         clearTimeout(confirmTimerRef.current);
@@ -669,18 +812,30 @@ window.__ModuleLoader__.load({
       }, [open]);
       useEffect(() => {
         if (!present || pane !== 'effort') return;
-        let frame = 0, last = 0, width = 248, persistentSeconds = 0;
+        let frame = 0, last = 0, fullWidth = 248, baseWidth = 248, persistentSeconds = 0;
+        let particleTarget = Number(latest.current.persistent);
+        let particleBlend = particleTarget, blendFrom = particleTarget, blendStarted = 0;
         const rail = railRef.current, canvas = canvasRef.current, burst = burstRef.current;
         if (!rail || !canvas || !burst) return;
         const ctx = canvas.getContext('2d'), bctx = burst.getContext('2d');
         if (!ctx || !bctx) return;
         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-        const observer = new ResizeObserver(entries => {
-          width = entries[0].contentRect.width || 248;
-          canvas.width = Math.round(width * 2);
-          rail.style.setProperty('--dsh-codex-reasoning-effort-slider-rail-width', `${width}px`);
-        });
-        observer.observe(rail);
+        const panel = rail.parentElement;
+        function sizeCanvas() {
+          const width = panel.clientWidth;
+          if (!width) return;
+          const extraStop = Boolean(latest.current.modeKey);
+          baseWidth = Math.max(1, width - (extraStop ? 59 : 24));
+          fullWidth = Math.max(1, width - (extraStop ? 38 : 24));
+          const backingWidth = Math.round(fullWidth * 2);
+          // The rail is animated by clipping. Resizing the canvas during that
+          // transition would clear particles between animation and paint.
+          if (canvas.width !== backingWidth) canvas.width = backingWidth;
+          rail.style.setProperty('--dsh-codex-reasoning-effort-slider-rail-width', `${fullWidth}px`);
+        }
+        const observer = new ResizeObserver(sizeCanvas);
+        observer.observe(panel, { box: 'border-box' });
+        sizeCanvas();
         function draw(time) {
           const delta = last ? Math.min(time - last, 50) / 1000 : 0;
           last = time;
@@ -692,18 +847,27 @@ window.__ModuleLoader__.load({
           }
           const p = Math.min(1, Math.max(0, (time - m.changedAt) / (m.target ? 600 : 750)));
           m.speed = m.from + (m.target - m.from) * p * p * (3 - 2 * p);
-          if (current.ultra && !reducedMotion.matches) m.travel += delta * m.speed;
-          if (current.persistent && !reducedMotion.matches) persistentSeconds += delta * (1 + 2 * m.speed);
+          const persistentTarget = Number(current.persistent);
+          if (persistentTarget !== particleTarget) {
+            blendFrom = particleBlend;
+            particleTarget = persistentTarget;
+            blendStarted = time;
+          }
+          const mix = reducedMotion.matches ? 1 : Math.min(1, (time - blendStarted) / persistentSettleMs);
+          particleBlend = blendFrom + (particleTarget - blendFrom) * mix * mix * (3 - 2 * mix);
+          const purple = current.ultra || current.persistent;
+          if (purple && !reducedMotion.matches) m.travel += delta * m.speed;
+          if ((current.persistent || particleBlend > 0) && !reducedMotion.matches) persistentSeconds += delta * (1 + 2 * m.speed);
           ctx.clearRect(0, 0, canvas.width, canvas.height);
           bctx.clearRect(0, 0, 144, 144);
           if (current.open) {
             const t = reducedMotion.matches ? 0 : time / 1000;
-            const speed = current.ultra && !reducedMotion.matches ? m.speed : 0;
-            if (current.persistent) drawPersistentParticles(ctx, width, persistentSeconds);
-            else particleSeeds.forEach(([px, py], i) => {
+            const speed = purple && !reducedMotion.matches ? m.speed : 0;
+            ctx.globalAlpha = 1 - particleBlend;
+            if (particleBlend < 1) particleSeeds.forEach(([px, py], i) => {
               const phase = i * 2.39;
-              const offset = current.ultra ? m.travel * (145 + i % 6 * 17) : 0;
-              const x = ((px / 346 * width - offset + Math.sin(t * 9 + phase) * .7 * (1 - speed)) % width + width) % width;
+              const offset = purple ? m.travel * (145 + i % 6 * 17) : 0;
+              const x = ((px / 346 * baseWidth - offset + Math.sin(t * 9 + phase) * .7 * (1 - speed)) % baseWidth + baseWidth) % baseWidth;
               const y = (py + Math.cos(t * 10 + phase) * .55 * (1 - speed) + Math.sin(t * 1.3 + phase) * .8 * speed) * 26 / 36;
               const idle = .55 + .3 * (.5 + .5 * Math.sin(t * 1.1 + phase));
               const moving = .3 + .45 * (.5 + .5 * Math.sin(t * 2.4 + phase));
@@ -711,6 +875,9 @@ window.__ModuleLoader__.load({
               ctx.beginPath(); ctx.arc(x * 2, y * 2, radius * 2, 0, Math.PI * 2);
               ctx.fillStyle = `rgba(255,255,255,${idle + (moving - idle) * speed})`; ctx.fill();
             });
+            ctx.globalAlpha = particleBlend;
+            if (particleBlend > 0) drawPersistentParticles(ctx, fullWidth, persistentSeconds);
+            ctx.globalAlpha = 1;
             if (!reducedMotion.matches && m.burst && time - m.burst < 520) {
               const age = (time - m.burst) / 1000;
               for (let i = 0; i < 22; i++) {
@@ -726,7 +893,7 @@ window.__ModuleLoader__.load({
         }
         frame = requestAnimationFrame(draw);
         return () => { cancelAnimationFrame(frame); observer.disconnect(); };
-      }, [efforts.length, pane, present]);
+      }, [efforts.length, modeKey, pane, present]);
       function nearest(event) {
         const panel = railRef.current.parentElement.getBoundingClientRect();
         if (modeKey && event.clientX >= panel.right - 43) return efforts.length;
@@ -737,42 +904,138 @@ window.__ModuleLoader__.load({
       function effortAt(position) {
         return modeKey && position === efforts.length ? persistentMode : efforts[position]?.id;
       }
-      async function choosePosition(id) {
+      function knobGeometry() {
+        const rail = railRef.current;
+        const svg = mergeRef.current;
+        const knob = knobRef.current?.getBoundingClientRect();
+        const endpoint = endpointRef.current?.getBoundingClientRect();
+        if (!rail || !svg || !knob || !endpoint || !fillRef.current) return;
+        const box = svg.getBoundingClientRect(), scale = box.width / 70 || 1;
+        const track = rail.getBoundingClientRect(), trackLeft = (track.left - box.left) / scale;
+        const width = track.width / scale;
+        const shape = svg.firstElementChild;
+        const path = getComputedStyle(svg).visibility === 'visible' ? getComputedStyle(shape).d : '';
+        const bounds = path.startsWith('path(') ? shape.getBBox() : null;
+        const radius = bounds ? Math.min(15.5, bounds.height / 2) : knob.width / (scale * 2);
+        const left = bounds?.x ?? (knob.left - box.left) / scale;
+        const x = left + radius;
+        const outline = bounds ? path : separatedKnobs(x, radius,
+          (endpoint.left + endpoint.width / 2 - box.left) / scale, endpoint.width / (scale * 2));
+        const fillWidth = getComputedStyle(fillRef.current).width;
+        const widthAt = center => `${Math.max(0, Math.min(width, center - trackLeft))}px`;
+        return { rail, svg, shape, outline, x, left, trackLeft, width, widthAt, fillWidth };
+      }
+      function captureKnobOrigin() {
+        const geometry = knobGeometry();
+        if (!geometry) return;
+        const { rail, svg, outline, left, widthAt, fillWidth } = geometry;
+        clearTimeout(returnTimerRef.current);
+        // Travel with two separate circles. Only grow a neck once the moving
+        // circle is within one thumb radius of its resting position.
+        const nearEndpoint = left >= -7;
+        svg.style.setProperty('--slider-knobs-origin', outline);
+        svg.style.setProperty('--slider-knobs-approach', nearEndpoint ? 'var(--slider-knobs-joined)' : 'var(--slider-knobs-apart)');
+        rail.style.setProperty('--slider-fill-origin', fillWidth);
+        rail.style.setProperty('--slider-fill-approach', nearEndpoint ? '100%' : widthAt(17));
+      }
+      function returnKnobs(effort, stillDragging = false) {
+        const geometry = knobGeometry();
+        if (!geometry || !latest.current.popupOpen || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          setHoldPhase('idle');
+          return;
+        }
+        const { rail, svg, shape, outline, x, left, trackLeft, width, widthAt, fillWidth } = geometry;
+        const tick = Math.max(0, efforts.findIndex(item => item.id === effort)) / Math.max(1, efforts.length - 1);
+        const destination = trackLeft + 14 + (width - 28) * tick;
+        const separated = left >= -7 ? 17 : x + (destination - x) * .32;
+        const radius = stillDragging ? 15.12 : 14;
+        svg.style.setProperty('--slider-knobs-return-from', outline);
+        svg.style.setProperty('--slider-knobs-separated', separatedKnobs(separated, radius));
+        svg.style.setProperty('--slider-knobs-return-to', separatedKnobs(destination, radius));
+        rail.style.setProperty('--slider-fill-return-from', fillWidth);
+        rail.style.setProperty('--slider-fill-separated', widthAt(separated));
+        rail.style.setProperty('--slider-fill-return-to', effort === 'off' ? '0px' : `${15 + (width - 30) * tick}px`);
+        // A drag can cross another tick before these circles finish separating.
+        // Retarget the two outlines and the fill from the same painted frame.
+        for (const animation of [...shape.getAnimations(), ...rail.getAnimations({ subtree: true })]) {
+          if (['dsh-codex-slider-merge-return', 'dsh-codex-slider-fill-return'].includes(animation.animationName)) animation.currentTime = 0;
+        }
+        setHoldPhase('returning');
+        clearTimeout(returnTimerRef.current);
+        returnTimerRef.current = setTimeout(() => setHoldPhase(phase => phase === 'returning' ? 'idle' : phase), persistentReturnMs + 60);
+      }
+      function onKnobAnimationEnd(event) {
+        if (event.animationName === 'dsh-codex-slider-merge-return') {
+          clearTimeout(returnTimerRef.current);
+          setHoldPhase(phase => phase === 'returning' ? 'idle' : phase);
+        } else if (event.animationName === 'dsh-codex-slider-merge-lock') {
+          setHoldPhase(phase => phase === 'settling' ? 'idle' : phase);
+        }
+      }
+      async function choosePosition(id, fromHold = false) {
         if (id !== persistentMode) return chooseEffort(id);
         if (!modeKey || !selection || disabled || busyRef.current) return;
+        if (!fromHold) discardDrag();
         pendingRef.current = null;
         setError('');
-        setHoldPhase('idle');
         if (latest.current.sessionRunning) {
+          if (fromHold) returnKnobs(savedEffort);
+          else setHoldPhase('idle');
           previewRef.current = null;
           setPreview(null);
           setError(t('persistentBusy'));
           return;
         }
-        if (savedEffort !== 'max' && !(await commit({ ...selection, reasoningEffort: 'max' }, modeIdentity))) return;
+        latchTimersRef.current.forEach(clearTimeout);
+        setHoldPhase(fromHold ? 'committing' : 'idle');
+        if (savedEffort !== 'max' && !(await commit({ ...selection, reasoningEffort: 'max' }, modeIdentity))) {
+          if (mountedRef.current && latest.current.modeIdentity === modeIdentity) {
+            if (fromHold) returnKnobs(savedEffort);
+            else setHoldPhase('idle');
+          }
+          return;
+        }
         if (!mountedRef.current || latest.current.modeIdentity !== modeIdentity) return;
-        if (!(await setPersistent(true)) || !mountedRef.current || latest.current.modeIdentity !== modeIdentity) return;
+        busyRef.current = true;
+        setBusy(true);
+        let enabled;
+        try {
+          enabled = await setPersistent(true);
+        } finally {
+          busyRef.current = false;
+          if (mountedRef.current) setBusy(false);
+        }
+        if (!mountedRef.current || latest.current.modeIdentity !== modeIdentity) return;
         previewRef.current = null;
         setPreview(null);
         setMessage(false);
         motion.current.burst = 0;
-        latchTimersRef.current.forEach(clearTimeout);
-        setHoldPhase('latching');
+        if (!enabled || !latest.current.popupOpen || latest.current.pane !== 'effort') {
+          if (fromHold && !enabled && latest.current.pane === 'effort') returnKnobs('max');
+          else setHoldPhase('idle');
+          return;
+        }
+        const usageDelay = fromHold ? 660 : 300;
+        setHoldPhase(fromHold ? 'settling' : 'latching');
+        setEntrySweep(true);
         latchTimersRef.current = [
-          setTimeout(() => setHoldPhase('usage'), 300),
-          setTimeout(() => setHoldPhase('idle'), 2100)
+          setTimeout(() => setHoldPhase('usage'), usageDelay),
+          setTimeout(() => setHoldPhase('idle'), usageDelay + 1800)
         ];
+        if (fromHold) latchTimersRef.current.push(setTimeout(() => setHoldPhase(phase => phase === 'settling' ? 'idle' : phase), persistentSettleMs + 60));
       }
-      function cancelHold() {
+      function cancelHold(effort, animate, stillDragging) {
         if (!holdTimerRef.current) return;
         clearTimeout(holdTimerRef.current);
         holdTimerRef.current = 0;
-        setHoldPhase('idle');
+        if (animate) returnKnobs(effort, stillDragging);
+        else setHoldPhase('idle');
       }
       function previewPosition(event) {
         const next = effortAt(nearest(event));
         if (next === persistentMode && !savedPersistent && !disabled) {
           if (holdTimerRef.current) return;
+          captureKnobOrigin();
           showEffort('max');
           setMessage(false);
           animationTimersRef.current.forEach(clearTimeout);
@@ -780,24 +1043,30 @@ window.__ModuleLoader__.load({
           holdTimerRef.current = setTimeout(() => {
             holdTimerRef.current = 0;
             if (latest.current.disabled || busyRef.current) {
-              setHoldPhase('idle');
+              discardDrag();
+              returnKnobs(savedEffort);
               return;
             }
             dragRef.current = false;
             dragPointerRef.current = null;
             setDragging(false);
-            choosePosition(persistentMode);
+            void choosePosition(persistentMode, true);
           }, persistentHoldMs);
           return;
         }
-        cancelHold();
+        if (holdTimerRef.current) cancelHold(next, true, true);
+        else if (returning && next !== previewRef.current && next !== persistentMode) returnKnobs(next, true);
         showEffort(next);
       }
       function pointerDown(event) {
         // 运行中仍允许拖动预览，但松手时 chooseEffort 只排队，不写配置（避免 thinking 历史错配）
         if (event.button !== 0 || busyRef.current || (disabled && !running) || efforts.length + Number(Boolean(modeKey)) < 2) return;
+        if (dragRef.current) return;
         event.currentTarget.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture(event.pointerId);
+        latchTimersRef.current.forEach(clearTimeout);
+        setHoldPhase('idle');
+        setEntrySweep(false);
         dragRef.current = true;
         dragPointerRef.current = event.pointerId;
         setDragging(true); setHovered(-1);
@@ -814,20 +1083,18 @@ window.__ModuleLoader__.load({
       }
       function finish(event) {
         if (!dragRef.current || event.pointerId !== dragPointerRef.current) return;
-        if (holdTimerRef.current) return discardDrag();
-        const next = previewRef.current;
+        const next = effortAt(nearest(event));
+        if (next === persistentMode) return discardDrag(true);
+        if (holdTimerRef.current) cancelHold(next, true);
+        else if (returning && next) returnKnobs(next);
         dragRef.current = false;
         dragPointerRef.current = null;
         setDragging(false);
-        if (next === persistentMode && disabled) {
-          previewRef.current = null;
-          setPreview(null);
-          return;
-        }
         choosePosition(next);
       }
-      function discardDrag() {
-        cancelHold();
+      function discardDrag(animate = false) {
+        if (animate && returning && dragRef.current) returnKnobs(savedEffort);
+        cancelHold(savedEffort, animate);
         if (!dragRef.current) return;
         dragRef.current = false;
         dragPointerRef.current = null;
@@ -871,12 +1138,15 @@ window.__ModuleLoader__.load({
         options[next].focus({ preventScroll: true });
         options[next].scrollIntoView({ block: 'nearest' });
       }
-      const holding = holdPhase === 'holding';
       const showUsage = persistent && holdPhase === 'usage';
-      const classes = `dsh-codex-reasoning-effort-slider-popup${!open ? ' closed' : ''}${ultra ? ' ultra' : ''}${persistent ? ' persistent' : ''}${holding ? ' holding' : ''}${holdPhase === 'latching' ? ' latching' : ''}${fast ? ' fast-mode' : ''}${message ? ' message' : ''}${running ? ' locked' : ''}${notice ? ' compact' : ''}${confirmOff ? ' confirming' : ''}`;
+      const showTeamNotice = notice && !charging;
+      const holdClasses = [joined && 'joined', holding && 'holding', holdPhase === 'committing' && 'committing',
+        settling && 'settling', returning && 'returning', holdPhase === 'latching' && 'latching',
+        entrySweep && persistent && 'entry-sweep'].filter(Boolean).join(' ');
+      const classes = `dsh-codex-reasoning-effort-slider-popup${!open ? ' closed' : ''}${ultra ? ' ultra' : ''}${persistent ? ' persistent' : ''}${holdClasses ? ' ' + holdClasses : ''}${fast ? ' fast-mode' : ''}${message ? ' message' : ''}${running ? ' locked' : ''}${showTeamNotice ? ' compact' : ''}${showTeamNotice && confirmOff ? ' confirming' : ''}`;
       const status = error || state.error || '';
       const persistentLabel = t('persistentLabel');
-      const currentLabel = persistent || holding ? persistentLabel : labels[displayed] || state.retainedEffort || '';
+      const currentLabel = persistent || charging ? persistentLabel : labels[displayed] || state.retainedEffort || '';
       const triggerLabel = savedPersistent ? persistentLabel : labels[savedEffort] || state.retainedEffort || '';
       const modelCount = state.groups.reduce((count, provider) => count + provider.models.length, 0);
       const menuHeight = 34 + Math.max(1, modelCount) * 30 + (state.groups.length > 1 ? state.groups.length * 22 : 0);
@@ -896,7 +1166,13 @@ window.__ModuleLoader__.load({
       // 弹层必须 portal 到 body：聊天面板带 backdrop-filter 时会给 position:fixed 的后代
       // 重新创建包含块，弹层会按面板坐标漂移。
       const popupNode = h('section', { className: classes, ref: popupRef, role: 'dialog', 'aria-label': pane === 'models' ? t('model') : t('effort'),
-        'aria-hidden': !open, inert: !open ? '' : undefined, style: { '--dsh-codex-reasoning-effort-slider-height': `${pane === 'models' ? menuHeight : popupHeight}px` } },
+        'aria-hidden': !open, inert: !open ? '' : undefined, style: {
+          '--dsh-codex-reasoning-effort-slider-height': `${pane === 'models' ? menuHeight : popupHeight}px`,
+          '--slider-hold-duration': `${persistentHoldMs}ms`,
+          '--slider-settle-duration': `${persistentSettleMs}ms`,
+          '--slider-entry-sweep-duration': `${persistentEntrySweepMs}ms`,
+          '--slider-return-duration': `${persistentReturnMs}ms`
+        } },
           modelsView,
           h('div', { className: `dsh-codex-reasoning-effort-slider-pane dsh-codex-reasoning-effort-slider-main${modeKey ? ' has-persistent' : ''}${showUsage ? ' show-usage' : ''}${pane !== 'effort' ? ' hidden' : ''}`, inert: pane !== 'effort' ? '' : undefined },
             teamAvailable && available ? h('button', { className: `dsh-codex-reasoning-effort-slider-tool dsh-codex-reasoning-effort-slider-fast${teamOn ? ' active' : ''}`, 'aria-label': t('team'), 'aria-pressed': teamOn, 'aria-busy': teamPending, title: t('team'), disabled: teamPending || Boolean(locked), onClick: toggleTeam },
@@ -906,8 +1182,8 @@ window.__ModuleLoader__.load({
                 h('span', null, t('team')), h('span', null, t('teamHint')), h('span', null, t('teamCost')))) : null,
             h('button', { className: 'dsh-codex-reasoning-effort-slider-model-link', onClick: () => setPane('models'), 'aria-label': t('model'), title: modelName },
               h('span', { className: 'dsh-codex-reasoning-effort-slider-heading' }, currentLabel || t('choose')),
-              holding ? h('span', { className: 'dsh-codex-reasoning-effort-slider-model' }, 'Keep holding to enable')
-                : h('span', { className: 'dsh-codex-reasoning-effort-slider-model' }, h('span', null, modelName), icon('chevron', true)),
+              charging ? h('span', { key: 'hold', className: 'dsh-codex-reasoning-effort-slider-model' }, t('persistentHold'))
+                : h('span', { key: 'model', className: 'dsh-codex-reasoning-effort-slider-model' }, h('span', null, modelName), icon('chevron', true)),
               persistent ? h('span', { className: 'dsh-codex-reasoning-effort-slider-persistent-usage', 'aria-hidden': true }, t('persistentUsage')) : null),
             h('div', { className: 'dsh-codex-reasoning-effort-slider-warning' }, h('span', { title: notice || undefined }, notice || t('warning'))),
             h('button', { className: 'dsh-codex-reasoning-effort-slider-tool dsh-codex-reasoning-effort-slider-reset', disabled: busy || !model?.reasoning, 'aria-label': t('reset'),
@@ -917,23 +1193,28 @@ window.__ModuleLoader__.load({
               'data-effort': displayed || '', 'data-locked': locked ? '' : undefined,
               style: { '--dsh-codex-reasoning-effort-slider-pos': fraction }, role: 'slider', tabIndex: 0,
               'aria-label': t('effort'), 'aria-valuemin': 0, 'aria-valuemax': efforts.length - (modeKey ? 0 : 1),
-              'aria-valuenow': persistent ? efforts.length : index, 'aria-valuetext': currentLabel, 'aria-disabled': busy || disabled,
+              'aria-valuenow': persistent || charging ? efforts.length : index, 'aria-valuetext': currentLabel, 'aria-disabled': busy || disabled,
               onPointerDown: pointerDown, onPointerMove: pointerMove, onPointerUp: finish,
-              onPointerCancel: discardDrag, onLostPointerCapture: discardDrag,
+              onPointerCancel: () => discardDrag(true), onLostPointerCapture: () => discardDrag(true),
               onPointerLeave: () => setHovered(-1), onKeyDown: keyDown
-            }, h('div', { className: 'dsh-codex-reasoning-effort-slider-fill' }),
+            }, h('div', { className: 'dsh-codex-reasoning-effort-slider-fill', ref: fillRef }),
+            h('div', { className: 'dsh-codex-reasoning-effort-slider-sweep', 'aria-hidden': true,
+              onAnimationEnd: event => { if (event.animationName === 'dsh-codex-slider-rail-release') setEntrySweep(false); } }),
             ...efforts.map((effort, i) => h('i', { key: effort.id,
               className: `dsh-codex-reasoning-effort-slider-dot${i <= index ? ' passed' : ''}${i < index ? ' covered' : ''}${hovered === i ? ' hovered' : ''}`,
               style: { '--dsh-codex-reasoning-effort-slider-tick': efforts.length > 1 ? i / (efforts.length - 1) : 0 } })),
             h('div', { className: 'dsh-codex-reasoning-effort-slider-sparks' }, h('canvas', { ref: canvasRef, className: 'dsh-codex-reasoning-effort-slider-particles', width: 496, height: 52 })),
-            h('div', { className: 'dsh-codex-reasoning-effort-slider-knob' }), h('canvas', { ref: burstRef, className: 'dsh-codex-reasoning-effort-slider-burst', width: 144, height: 144 }))
+            h('div', { className: 'dsh-codex-reasoning-effort-slider-knob', ref: knobRef }), h('canvas', { ref: burstRef, className: 'dsh-codex-reasoning-effort-slider-burst', width: 144, height: 144 }))
               : h('div', { className: 'dsh-codex-reasoning-effort-slider-noeffort' }, t('unsupported')),
-            modeKey ? h('button', { type: 'button', className: 'dsh-codex-reasoning-effort-slider-endpoint',
+            modeKey ? h('svg', { className: 'dsh-codex-reasoning-effort-slider-merge', ref: mergeRef, viewBox: '0 0 70 36', 'aria-hidden': true, onAnimationEnd: onKnobAnimationEnd },
+              h('path', { fill: '#fff' })) : null,
+            modeKey ? h('button', { type: 'button', className: 'dsh-codex-reasoning-effort-slider-endpoint', ref: endpointRef,
               'aria-label': persistentLabel, 'aria-description': persistent ? t('persistentUsage') : undefined,
               'aria-pressed': persistent, disabled: disabled || busy,
               onClick: () => choosePosition(persistent ? 'max' : persistentMode) },
               h('svg', { className: 'dsh-codex-reasoning-effort-slider-icon', viewBox: '0 0 24 24', 'aria-hidden': true },
-                h('path', { d: infinityPath })),
+                h('path', { d: infinityPath }),
+                charging ? h('path', { d: infinityPath, className: 'dsh-codex-reasoning-effort-slider-charge' }) : null),
               h('span', { className: 'dsh-codex-reasoning-effort-slider-tooltip', role: 'tooltip' }, persistentLabel)) : null),
           busy ? h('div', { className: 'dsh-codex-reasoning-effort-slider-sr', role: 'status' }, t('busy')) : null,
           status ? h('div', { className: 'dsh-codex-reasoning-effort-slider-status dsh-codex-reasoning-effort-slider-error', role: 'alert' },
