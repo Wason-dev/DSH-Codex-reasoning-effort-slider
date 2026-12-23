@@ -27,7 +27,7 @@ B 站视频演示：。
 
 ## 安装方法
 
-仅在Windows 11上的DeepSeek Harness Desktop **0.2.0-rc.2**测试通过，其他设备有待测试。
+在 DeepSeek Harness Desktop **0.2.0-rc.2 至 0.4.0-alpha.1** 通过测试。桌面版 **0.4.0-alpha.1** 需要读取本地链接包的兼容清单；通过 GitHub 或 npm 安装的包会按包内声明的 DSH 版本范围校验。
 
 通过 Harness 官方的插件管理页面安装，无需命令行：
 
