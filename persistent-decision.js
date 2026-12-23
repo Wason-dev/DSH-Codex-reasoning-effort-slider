@@ -28,19 +28,39 @@ function priorConversation(session) {
   return recent;
 }
 
+// A provider can ignore cancellation during a lookup or while waiting for a
+// stream chunk. Keep that auxiliary work from holding the user's turn open.
+async function untilAborted(signal, run) {
+  signal.throwIfAborted();
+  let cancel;
+  const aborted = new Promise((_, reject) => {
+    cancel = () => reject(signal.reason);
+    signal.addEventListener('abort', cancel, { once: true });
+  });
+  try {
+    return await Promise.race([aborted, run()]);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
 async function classify(llm, selection, session, human, signal) {
-  const deadline = AbortSignal.any([signal, AbortSignal.timeout(90000)]);
+  if (!selection.reasoningEffort) selection = await llm.resolveCallConfig(selection, signal);
+  signal.throwIfAborted();
+  if (selection.reasoningEffort !== 'max') return;
   const input = JSON.stringify({ history: priorConversation(session), current: human.map(taskText) });
   let answer = '', finish;
   for await (const chunk of llm.stream({
-    provider: selection.provider, model: selection.model, sessionId: session.id, system: instructions,
+    provider: selection.provider, model: selection.model, reasoningEffort: selection.reasoningEffort,
+    sessionId: session.id, system: instructions,
     messages: [{ role: 'user', content: [{ type: 'text', text: input }] }],
-    maxTokens: 2048, signal: deadline,
+    maxTokens: 2048, signal,
   })) {
+    signal.throwIfAborted();
     if (chunk.type === 'text-delta') answer += chunk.text;
     if (chunk.type === 'finish') finish = chunk.reason;
   }
-  deadline.throwIfAborted();
+  signal.throwIfAborted();
   if (finish?.kind !== 'stop') throw new Error('Persistent decision did not finish: ' + (finish?.failure?.code ?? finish?.kind ?? 'missing finish'));
   const json = answer.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1');
   const decision = JSON.parse(json);
@@ -54,53 +74,130 @@ async function classify(llm, selection, session, human, signal) {
 export function installDecisionGate(scope, enabled, appendRecord) {
   const lifetime = new AbortController();
   const owned = new WeakMap();
-  let epoch = 0, previous = enabled();
+  const activeTurns = new WeakMap();
+  const queuedMax = new WeakMap();
+  let decisions = new AbortController(), previous = enabled();
+  const sameSelection = (a, b) => a && a.provider === b.provider && a.model === b.model && a.reasoningEffort === b.reasoningEffort;
+  const live = agent => !lifetime.signal.aborted && scope.agents.get(agent.id) === agent;
   function pauseOwned(agent) {
     const current = scope.goals.get(agent);
     if (current?.phase !== 'active') return;
     const id = owned.get(agent) ?? agent.session.snapshotEvents().findLast(event => event.type === eventName && event.data.goalId)?.data.goalId;
     if (current.id === id) scope.goals.pause(agent, { id, revision: current.revision });
   }
+  function tryPauseOwned(agent) {
+    try { pauseOwned(agent); } catch (error) { scope.logger.warn('Could not pause owned goal: ' + error.message); }
+  }
+  function prepareMax(agent) {
+    const current = agent.model.current();
+    if (!current || current.reasoningEffort === 'max') return;
+    const selection = { ...current, reasoningEffort: 'max' };
+    const pending = { current, selection, valid: false };
+    queuedMax.set(agent, pending);
+    // Resolve this exact route before the boundary. Unsupported models keep their own effort.
+    const signal = AbortSignal.any([lifetime.signal, decisions.signal, AbortSignal.timeout(2000)]);
+    pending.ready = untilAborted(signal, () => scope.llm.resolveCallConfig(selection, signal))
+      .then(resolved => { pending.valid = resolved.reasoningEffort === 'max'; }, () => {});
+  }
+  function settleTurn(agent, pending) {
+    if (!live(agent) || !enabled() || queuedMax.get(agent) !== pending) return;
+    queuedMax.delete(agent);
+    if (!pending.valid || !sameSelection(agent.model.current(), pending.current)) return;
+    try {
+      agent.model.select(pending.selection);
+    } catch (error) {
+      scope.logger.warn('Could not apply next-turn reasoning effort: ' + error.message);
+    }
+  }
   function sync() {
     const next = enabled();
     if (previous !== next) {
       previous = next;
-      epoch++;
-      if (!next) for (const agent of scope.agents.list()) {
-        try { pauseOwned(agent); } catch (error) { scope.logger.warn('Could not pause owned goal: ' + error.message); }
+      decisions.abort();
+      decisions = new AbortController();
+      for (const agent of scope.agents.list()) {
+        queuedMax.delete(agent);
+        if (next) {
+          if (agent.status === 'running' && !(agent.session.header.delegationDepth > 0)) prepareMax(agent);
+        } else if (agent.status !== 'running') {
+          queueMicrotask(() => {
+            if (live(agent) && !enabled() && agent.status !== 'running') tryPauseOwned(agent);
+          });
+        }
       }
     }
     return next;
   }
   scope.on('settings/document-updated', sync);
   scope.effect(() => () => lifetime.abort());
+  scope.on('agent/turn-stopping', ({ agent }) => {
+    if (sync()) return queuedMax.get(agent)?.ready;
+  });
+  scope.on('session/event', (session, event) => {
+    if (event.type !== 'turn/start' && event.type !== 'turn/end') return;
+    const agent = scope.agents.get(session.id);
+    if (!agent || agent.session !== session) return;
+    if (event.type === 'turn/start') {
+      activeTurns.set(agent, { turn: event.data.turn, persistent: enabled() });
+      return;
+    }
+    const ended = activeTurns.get(agent);
+    // The session cannot append while publishing an event. This microtask runs
+    // after turn/end is published and before the loop snapshots the next turn.
+    queueMicrotask(() => {
+      if (!live(agent) || activeTurns.get(agent) !== ended) return;
+      if (!sync()) {
+        tryPauseOwned(agent);
+        return;
+      }
+      const pending = queuedMax.get(agent);
+      if (!pending) return;
+      if (pending.valid) settleTurn(agent, pending);
+      else void pending.ready.then(() => {
+        // An interrupted turn can skip turn-stopping. If a new turn has since
+        // started, leave the selection queued for that turn's own boundary.
+        if (activeTurns.get(agent) === ended) settleTurn(agent, pending);
+      });
+    });
+  });
   scope.on('agent/pre-step', async ({ agent, turn, step, signal, modelSelection }, next) => {
+    const currentMode = sync();
+    const snapshot = activeTurns.get(agent);
+    const persistent = snapshot?.turn === turn ? snapshot.persistent : currentMode;
+    const generation = decisions.signal;
     const admission = await next();
-    if (admission.kind !== 'enter' || !sync() || agent.session.header.delegationDepth > 0 || !modelSelection) return admission;
+    if (admission.kind !== 'enter' || !persistent || !currentMode || generation.aborted || lifetime.signal.aborted
+      || agent.session.header.delegationDepth > 0 || !modelSelection) return admission;
+    signal.throwIfAborted();
     const human = admission.messages.filter(message => message.source.kind === 'user');
     if (!human.length) return admission;
-    const generation = epoch;
     const existing = () => {
       const goal = scope.goals.get(agent);
       return goal && goal.phase !== 'complete';
     };
-    if (existing()) return admission;
-    const activeSignal = AbortSignal.any([signal, lifetime.signal]);
-    const selection = modelSelection.reasoningEffort ? modelSelection : await scope.llm.resolveCallConfig(modelSelection, activeSignal);
-    if (selection.reasoningEffort !== 'max') return admission;
+    const applicable = () => live(agent) && sync() && !generation.aborted && !existing()
+      && sameSelection(agent.model.current(), modelSelection);
+    if (!applicable()) return admission;
+    const deadline = AbortSignal.any([signal, lifetime.signal, generation, AbortSignal.timeout(90000)]);
     let decision;
     try {
-      decision = await classify(scope.llm, selection, agent.session, human, activeSignal);
-    } catch (error) {
+      decision = await untilAborted(deadline, () => classify(scope.llm, modelSelection, agent.session, human, deadline));
+    } catch {
       signal.throwIfAborted();
-      if (!sync() || epoch !== generation || lifetime.signal.aborted) return admission;
-      throw new Error('持续模式未取得有效的模型决定；没有启动本步。请重试，或关闭 ∞ 后执行。', { cause: error });
+      if (!applicable()) return admission;
+      // The classifier is an auxiliary request. If its transport or response
+      // fails, continue this user turn normally and omit Goal automation.
+      // Raw errors can contain model output or the original request.
+      scope.logger.warn('Persistent model decision failed; continuing this turn without a Goal.');
+      try {
+        appendRecord(agent.session, eventName, { turn, step, mode: 'ordinary', fallback: 'classifier-unavailable' });
+      } catch {
+        scope.logger.warn('Could not record the failed Persistent decision.');
+      }
+      return admission;
     }
     signal.throwIfAborted();
-    if (lifetime.signal.aborted || !sync() || epoch !== generation || existing() || scope.agents.get(agent.id) !== agent) return admission;
-    const current = agent.model.current();
-    if (current?.provider !== modelSelection.provider || current.model !== modelSelection.model
-      || current.reasoningEffort !== modelSelection.reasoningEffort) return admission;
+    if (!decision || !applicable()) return admission;
     let goalId;
     if (decision.mode === 'persistent') {
       const goal = scope.goals.create(agent, { objective: decision.objective, maxGoalRounds: 12 });

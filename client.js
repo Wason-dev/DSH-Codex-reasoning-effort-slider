@@ -70,14 +70,14 @@ window.__ModuleLoader__.load({
     const zh = {
       choose: '选择模型', effort: '思考等级', team: '智能体团队', teamHint: '共享任务板协调多个智能体分工与进度', teamCost: '复杂任务更佳，token 开销更多', teamConfirm: '可能影响任务协作，\n增加后续用量开销，再次点击确认', teamTurningOn: '正在开启团队…', teamTurningOff: '正在关闭团队…', teamOn: '已开启智能体团队', teamOff: '已关闭智能体团队', teamFail: '切换团队模式失败，请稍后再试', teamBusy: '模型正在输出，稍后再试', teamUnavailable: '此会话不能切换团队模式',
       reset: '重置为默认', warning: '更快消耗使用额度', model: '切换模型', back: '返回',
-      loading: '正在加载模型', empty: '没有可用模型', unsupported: '此模型未提供思考等级', persistentLabel: 'Persistent', persistentUsage: '适合的任务自动续做', persistentHold: '继续按住即可启用', persistentBusy: '会话正在运行，结束后可开启持续',
+      loading: '正在加载模型', empty: '没有可用模型', unsupported: '此模型未提供思考等级', persistentLabel: 'Persistent', persistentUsage: '适合的任务自动续做', persistentHold: '继续按住即可启用', persistentNext: 'Persistent 将在下一轮启用', persistentOffNext: 'Persistent 将在下一轮关闭',
       retry: '重试', busy: '正在切换', failed: '切换失败', unavailable: '此会话不能切换模型',
       working: 'Working', elapsedHour: '小时', elapsedMinute: '分钟', elapsedSecond: '秒'
     };
     const en = {
       choose: 'Select model', effort: 'Reasoning effort', team: 'Agent teamwork', teamHint: 'Coordinates member tasks and progress on a shared board', teamCost: 'Better for complex tasks, with higher token use', teamConfirm: 'This may affect collaboration and increase later token use.\nClick again to confirm', teamTurningOn: 'Turning teamwork on…', teamTurningOff: 'Turning teamwork off…', teamOn: 'Agent teamwork on', teamOff: 'Agent teamwork off', teamFail: 'Could not switch teamwork, try again later', teamBusy: 'The model is still replying. Try again in a moment', teamUnavailable: 'Team mode is unavailable in this session',
       reset: 'Reset to default', warning: 'Consumes usage quota faster', model: 'Switch model', back: 'Back',
-      loading: 'Loading models', empty: 'No available models', unsupported: 'No reasoning levels for this model', persistentLabel: 'Persistent', persistentUsage: 'Continue suitable tasks', persistentHold: 'Keep holding to enable', persistentBusy: 'Wait for this turn to finish before enabling Persistent',
+      loading: 'Loading models', empty: 'No available models', unsupported: 'No reasoning levels for this model', persistentLabel: 'Persistent', persistentUsage: 'Continue suitable tasks', persistentHold: 'Keep holding to enable', persistentNext: 'Persistent starts next turn', persistentOffNext: 'Persistent turns off next turn',
       retry: 'Retry', busy: 'Switching', failed: 'Selection failed', unavailable: 'Model selection unavailable',
       working: 'Working', elapsedHour: 'h', elapsedMinute: 'm', elapsedSecond: 's'
     };
@@ -480,6 +480,8 @@ window.__ModuleLoader__.load({
       const [preview, setPreview] = useState(null);
       const globalPersistent = useSyncExternalStore(subscribePersistent, persistentSnapshot, persistentSnapshot);
       const [holdPhase, setHoldPhase] = useState('idle');
+      const [nextTurnMode, setNextTurnMode] = useState(null);
+      const [queuedEffort, setQueuedEffort] = useState(null);
       const [entrySweep, setEntrySweep] = useState(false);
       const [hovered, setHovered] = useState(-1);
       const [dragging, setDragging] = useState(false);
@@ -505,8 +507,6 @@ window.__ModuleLoader__.load({
       const knobRef = useRef(null), endpointRef = useRef(null), mergeRef = useRef(null), fillRef = useRef(null);
       const previewRef = useRef(null), dragRef = useRef(false), dragPointerRef = useRef(null), mountedRef = useRef(true);
       const busyRef = useRef(false);
-      const lockedRef = useRef(false);
-      const pendingRef = useRef(null);
       const holdTimerRef = useRef(0);
       const returnTimerRef = useRef(0);
       const latchTimersRef = useRef([]);
@@ -522,9 +522,10 @@ window.__ModuleLoader__.load({
       const savedEffort = selection?.reasoningEffort || model?.reasoning?.defaultEffort;
       const canPersist = efforts.some(effort => effort.id === 'max');
       const modeKey = canPersist && sessionId != null && model ? persistentGlobalKey : null;
-      const modeIdentity = canPersist && sessionId != null && model
+      const selectionIdentity = sessionId != null && model
         ? JSON.stringify([sessionId, group?.id, model.id]) : null;
-      const savedPersistent = savedEffort === 'max' && modeKey !== null && globalPersistent;
+      const modeIdentity = modeKey === null ? null : selectionIdentity;
+      const savedPersistent = modeKey !== null && globalPersistent;
       const holding = holdPhase === 'holding';
       const charging = holding || holdPhase === 'committing';
       const settling = holdPhase === 'settling' && savedPersistent;
@@ -536,13 +537,10 @@ window.__ModuleLoader__.load({
       const fraction = persistent ? 1 : efforts.length > 1 ? index / (efforts.length - 1) : 0;
       const ultra = displayed === 'max';
       const modelName = model?.name || selection?.model || t('choose');
-      // 回合进行中宿主会把 reasoningEffort 钉在本次 prompt 上；这时提交新档位会让已保存的
-      // thinking 块与随后请求的档位不匹配，API 会拒掉整段历史（content[].thinking 必须原样回传）。
-      // 注意：ModelDirectory 的快照里没有运行状态字段，必须向 sessions 服务实时查询。
-      const running = Boolean(locked || state.pending);
-      const disabled = Boolean(locked || !available || running);
+      // The composer's lock denotes an unavailable seat, not a streaming turn.
+      const disabled = Boolean(locked || !available || state.pending);
       const motion = useRef({ speed: 0, from: 0, target: 0, changedAt: 0, travel: 0, burst: 0 });
-      latest.current = { open: present, popupOpen: open, fast, ultra, persistent, pane, disabled, modeKey, modeIdentity, sessionRunning };
+      latest.current = { open: present, popupOpen: open, fast, ultra, persistent, pane, disabled, modeKey, modeIdentity, selectionIdentity, sessionRunning };
 
       useLayoutEffect(() => {
         discardDrag();
@@ -568,26 +566,39 @@ window.__ModuleLoader__.load({
       }
 
       useEffect(() => {
-        if (!globalPersistent || disabled || !selection || !modeIdentity || savedEffort === 'max' || busyRef.current || sessionRunning) return;
+        if (!globalPersistent || disabled || busy || error || !selection || !modeIdentity || savedEffort === 'max' || busyRef.current || sessionRunning || sessionBusy()) return;
         void commit({ ...selection, reasoningEffort: 'max' }, modeIdentity);
-      }, [globalPersistent, disabled, modeIdentity, savedEffort, sessionRunning]);
+      }, [globalPersistent, disabled, busy, error, modeIdentity, savedEffort, sessionRunning]);
 
-      // 运行中被挂起的档位：等回合结束、滑块重新可用时再补提交，而不是直接丢掉用户的意图。
       useEffect(() => {
-        if (disabled || !pendingRef.current) return;
-        let cancelled = false;
-        const timer = setInterval(async () => {
-          if (cancelled || busyRef.current) return;
-          const busy = await sessionBusy();
-          if (cancelled || busy || !pendingRef.current) return;
-          const next = pendingRef.current;
-          pendingRef.current = null;
+        if (!nextTurnMode) return;
+        if (!sessionRunning || nextTurnMode.identity !== modeIdentity) {
+          setNextTurnMode(null);
+          return;
+        }
+        const timer = setTimeout(() => setNextTurnMode(null), 2600);
+        return () => clearTimeout(timer);
+      }, [sessionRunning, modeIdentity, nextTurnMode]);
+
+      useEffect(() => {
+        if (!queuedEffort) return;
+        if (queuedEffort.identity !== selectionIdentity) {
+          setQueuedEffort(null);
+          return;
+        }
+        if (disabled || busy || sessionRunning) return;
+        if (!sessionBusy()) {
+          void chooseEffort(queuedEffort.id);
+          return;
+        }
+        // The legacy sessions probe and UI projection can settle in different frames.
+        const timer = setInterval(() => {
+          if (busyRef.current || latest.current.sessionRunning || sessionBusy()) return;
           clearInterval(timer);
-          lockedRef.current = true;
-          chooseEffort(next);
-        }, 1200);
-        return () => { cancelled = true; clearInterval(timer); };
-      }, [disabled]);
+          void chooseEffort(queuedEffort.id);
+        }, 250);
+        return () => clearInterval(timer);
+      }, [queuedEffort, disabled, busy, sessionRunning, selectionIdentity]);
 
       useEffect(() => {
         if (available) load();
@@ -629,7 +640,7 @@ window.__ModuleLoader__.load({
       }
       // 向 sessions 服务实时询问该会话是否有进行中的回合。
       // ctx 只存在于 apply(ctx) 作用域，组件内拿不到，因此由模块级 sessionsRef 注入。
-      async function sessionBusy() {
+      function sessionBusy() {
         const probe = sessionsRef.current;
         const key = sessionId;
         if (!probe || key === undefined) return false;
@@ -642,25 +653,17 @@ window.__ModuleLoader__.load({
         } catch { return false; }
         return false;
       }
-      async function commit(next, persistentGuard = null) {
+      async function commit(next, selectionGuard = null) {
         if (disabled || busyRef.current || !next) return;
         busyRef.current = true;
         setBusy(true);
         setError('');
         try {
-          // 二次确认：走到这里才发现回合已经开始，就把提交交还给挂起队列。
-          const turnRunning = await sessionBusy();
-          if (persistentGuard && (!mountedRef.current || latest.current.modeIdentity !== persistentGuard)) return;
-          if (turnRunning || (persistentGuard && latest.current.sessionRunning)) {
-            if (persistentGuard) throw new Error(t('persistentBusy'));
-            pendingRef.current = next.reasoningEffort ?? null;
-            return;
-          }
+          if (!mountedRef.current || (selectionGuard && latest.current.selectionIdentity !== selectionGuard)) return;
+          if (latest.current.sessionRunning || sessionBusy()) return 'deferred';
           const result = await select(next);
           if (result && !result.ok) throw new Error(result.error?.message || t('failed'));
           if (result === undefined) throw new Error(t('unavailable'));
-          // 真正落盘成功，清掉挂起意图
-          if (pendingRef.current === next.reasoningEffort) pendingRef.current = null;
           return true;
         } catch (cause) {
           if (mountedRef.current) setError(cause.message || t('failed'));
@@ -674,25 +677,37 @@ window.__ModuleLoader__.load({
         }
       }
       async function chooseEffort(id) {
-        if (!selection || busyRef.current || !efforts.some(e => e.id === id)) return;
+        if (!selection || disabled || busyRef.current || !efforts.some(e => e.id === id)) return;
         discardDrag();
+        setQueuedEffort(null);
         latchTimersRef.current.forEach(clearTimeout);
         setEntrySweep(false);
         setHoldPhase(phase => phase === 'returning' ? phase : 'idle');
-        if (globalPersistent && !(await setPersistent(false))) return;
-        if (!mountedRef.current || latest.current.modeIdentity !== modeIdentity) return;
-        // 运行中不落盘：先记住用户的意图，回合结束后由轮询 effect 补提交。
-        // 否则宿主把旧档位的 thinking 块写进历史、新档位发下一次请求，API 直接 400。
+        if (globalPersistent) {
+          busyRef.current = true;
+          setBusy(true);
+          setError('');
+          const appliesNextTurn = latest.current.sessionRunning || sessionBusy();
+          try {
+            if (!(await setPersistent(false))) return;
+            if (appliesNextTurn && latest.current.modeIdentity === modeIdentity) setNextTurnMode({ identity: modeIdentity, enabled: false });
+          } finally {
+            busyRef.current = false;
+            if (mountedRef.current) setBusy(false);
+          }
+        }
+        if (!mountedRef.current || latest.current.selectionIdentity !== selectionIdentity) return;
+        // Defer changing the effort until the current turn has finished.
         showEffort(id, true);
         if (id === savedEffort) {
-          pendingRef.current = null;
           previewRef.current = null;
           setPreview(null);
           return;
         }
-        pendingRef.current = id;
-        // commit() 内部会再向 sessions 确认一次；这里不提前拦截，避免 UI 状态滞后导致漏提交。
-        void commit({ ...selection, reasoningEffort: id });
+        const outcome = await commit({ ...selection, reasoningEffort: id }, selectionIdentity);
+        if (outcome === 'deferred' && mountedRef.current && latest.current.selectionIdentity === selectionIdentity) {
+          setQueuedEffort({ identity: selectionIdentity, id });
+        }
       }
       function close() {
         discardDrag();
@@ -976,24 +991,21 @@ window.__ModuleLoader__.load({
         if (id !== persistentMode) return chooseEffort(id);
         if (!modeKey || !selection || disabled || busyRef.current) return;
         if (!fromHold) discardDrag();
-        pendingRef.current = null;
+        setQueuedEffort(null);
         setError('');
-        if (latest.current.sessionRunning) {
-          if (fromHold) returnKnobs(savedEffort);
-          else setHoldPhase('idle');
-          previewRef.current = null;
-          setPreview(null);
-          setError(t('persistentBusy'));
-          return;
-        }
         latchTimersRef.current.forEach(clearTimeout);
         setHoldPhase(fromHold ? 'committing' : 'idle');
-        if (savedEffort !== 'max' && !(await commit({ ...selection, reasoningEffort: 'max' }, modeIdentity))) {
-          if (mountedRef.current && latest.current.modeIdentity === modeIdentity) {
-            if (fromHold) returnKnobs(savedEffort);
-            else setHoldPhase('idle');
+        let appliesNextTurn = latest.current.sessionRunning || sessionBusy();
+        if (savedEffort !== 'max' && !appliesNextTurn) {
+          const outcome = await commit({ ...selection, reasoningEffort: 'max' }, modeIdentity);
+          if (!outcome) {
+            if (mountedRef.current && latest.current.modeIdentity === modeIdentity) {
+              if (fromHold) returnKnobs(savedEffort);
+              else setHoldPhase('idle');
+            }
+            return;
           }
-          return;
+          appliesNextTurn = outcome === 'deferred';
         }
         if (!mountedRef.current || latest.current.modeIdentity !== modeIdentity) return;
         busyRef.current = true;
@@ -1010,8 +1022,9 @@ window.__ModuleLoader__.load({
         setPreview(null);
         setMessage(false);
         motion.current.burst = 0;
+        if (enabled && (appliesNextTurn || latest.current.sessionRunning)) setNextTurnMode({ identity: modeIdentity, enabled: true });
         if (!enabled || !latest.current.popupOpen || latest.current.pane !== 'effort') {
-          if (fromHold && !enabled && latest.current.pane === 'effort') returnKnobs('max');
+          if (fromHold && !enabled && latest.current.pane === 'effort') returnKnobs(savedEffort);
           else setHoldPhase('idle');
           return;
         }
@@ -1059,8 +1072,7 @@ window.__ModuleLoader__.load({
         showEffort(next);
       }
       function pointerDown(event) {
-        // 运行中仍允许拖动预览，但松手时 chooseEffort 只排队，不写配置（避免 thinking 历史错配）
-        if (event.button !== 0 || busyRef.current || (disabled && !running) || efforts.length + Number(Boolean(modeKey)) < 2) return;
+        if (event.button !== 0 || busyRef.current || disabled || efforts.length + Number(Boolean(modeKey)) < 2) return;
         if (dragRef.current) return;
         event.currentTarget.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -1138,12 +1150,14 @@ window.__ModuleLoader__.load({
         options[next].focus({ preventScroll: true });
         options[next].scrollIntoView({ block: 'nearest' });
       }
-      const showUsage = persistent && holdPhase === 'usage';
-      const showTeamNotice = notice && !charging;
+      const nextTurnHint = sessionRunning && nextTurnMode?.identity === modeIdentity && !charging
+        ? t(nextTurnMode.enabled ? 'persistentNext' : 'persistentOffNext') : '';
+      const showUsage = Boolean(nextTurnHint || (persistent && holdPhase === 'usage'));
+      const showTeamNotice = notice && !charging && !nextTurnHint;
       const holdClasses = [joined && 'joined', holding && 'holding', holdPhase === 'committing' && 'committing',
         settling && 'settling', returning && 'returning', holdPhase === 'latching' && 'latching',
         entrySweep && persistent && 'entry-sweep'].filter(Boolean).join(' ');
-      const classes = `dsh-codex-reasoning-effort-slider-popup${!open ? ' closed' : ''}${ultra ? ' ultra' : ''}${persistent ? ' persistent' : ''}${holdClasses ? ' ' + holdClasses : ''}${fast ? ' fast-mode' : ''}${message ? ' message' : ''}${running ? ' locked' : ''}${showTeamNotice ? ' compact' : ''}${showTeamNotice && confirmOff ? ' confirming' : ''}`;
+      const classes = `dsh-codex-reasoning-effort-slider-popup${!open ? ' closed' : ''}${ultra ? ' ultra' : ''}${persistent ? ' persistent' : ''}${holdClasses ? ' ' + holdClasses : ''}${fast ? ' fast-mode' : ''}${message && !nextTurnHint ? ' message' : ''}${disabled ? ' locked' : ''}${showTeamNotice ? ' compact' : ''}${showTeamNotice && confirmOff ? ' confirming' : ''}`;
       const status = error || state.error || '';
       const persistentLabel = t('persistentLabel');
       const currentLabel = persistent || charging ? persistentLabel : labels[displayed] || state.retainedEffort || '';
@@ -1184,7 +1198,8 @@ window.__ModuleLoader__.load({
               h('span', { className: 'dsh-codex-reasoning-effort-slider-heading' }, currentLabel || t('choose')),
               charging ? h('span', { key: 'hold', className: 'dsh-codex-reasoning-effort-slider-model' }, t('persistentHold'))
                 : h('span', { key: 'model', className: 'dsh-codex-reasoning-effort-slider-model' }, h('span', null, modelName), icon('chevron', true)),
-              persistent ? h('span', { className: 'dsh-codex-reasoning-effort-slider-persistent-usage', 'aria-hidden': true }, t('persistentUsage')) : null),
+              nextTurnHint || persistent ? h('span', { className: 'dsh-codex-reasoning-effort-slider-persistent-usage', 'aria-hidden': true }, nextTurnHint || t('persistentUsage')) : null),
+            nextTurnHint ? h('span', { className: 'dsh-codex-reasoning-effort-slider-sr', role: 'status' }, nextTurnHint) : null,
             h('div', { className: 'dsh-codex-reasoning-effort-slider-warning' }, h('span', { title: notice || undefined }, notice || t('warning'))),
             h('button', { className: 'dsh-codex-reasoning-effort-slider-tool dsh-codex-reasoning-effort-slider-reset', disabled: busy || !model?.reasoning, 'aria-label': t('reset'),
               onClick: () => { clearTimeout(noticeTimerRef.current); setConfirmOff(false); setNotice(''); chooseEffort(model?.reasoning?.defaultEffort); }
@@ -1211,7 +1226,7 @@ window.__ModuleLoader__.load({
             modeKey ? h('button', { type: 'button', className: 'dsh-codex-reasoning-effort-slider-endpoint', ref: endpointRef,
               'aria-label': persistentLabel, 'aria-description': persistent ? t('persistentUsage') : undefined,
               'aria-pressed': persistent, disabled: disabled || busy,
-              onClick: () => choosePosition(persistent ? 'max' : persistentMode) },
+              onClick: () => choosePosition(persistent ? savedEffort : persistentMode) },
               h('svg', { className: 'dsh-codex-reasoning-effort-slider-icon', viewBox: '0 0 24 24', 'aria-hidden': true },
                 h('path', { d: infinityPath }),
                 charging ? h('path', { d: infinityPath, className: 'dsh-codex-reasoning-effort-slider-charge' }) : null),
