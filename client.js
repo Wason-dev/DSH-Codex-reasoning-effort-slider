@@ -382,24 +382,25 @@ window.__ModuleLoader__.load({
       [.045, 5, -34, .75], [.115, 22, 39, .9], [.165, 12, -29, .8],
       [.225, 3, 35, .75], [.395, 23, -31, .85], [.615, 4, 38, .8]
     ].map(([position, row, speed, radius], index) => ({
-      phase: Math.sign(speed) * Math.PI * (1 + position),
-      spread: .375 + .074 * ((index * 7 % 17) / 16),
-      rise: 5.1 + row * .22,
-      rate: Math.abs(speed) * (.0104 + .0031 * (index % 4) / 3),
-      center: .486 + .022 * Math.sin(index * 2.39),
+      position,
+      row,
+      drift: speed * (.00175 + .00038 * (index % 5) / 4),
       radius, alpha: .39 + .33 * ((index * 11 % 19) / 18),
-      weave: index * 1.731
+      phase: index * 1.731,
+      bobRate: .72 + .19 * (index % 4) / 3
     }));
     function drawPersistentParticles(ctx, width, seconds) {
-      persistentParticles.forEach(({ phase, spread, rise, rate, center, radius, alpha, weave }) => {
-        const angle = phase + seconds * rate;
-        // 叠加低幅度错相波，让粒子轻微交织，避免全部沿规则椭圆重复运动。
-        const current = seconds * rate * .62 + weave;
-        const x = width * (center + spread * Math.cos(angle) + .018 * Math.sin(current));
-        const y = 13 + rise * Math.sin(angle) + .85 * Math.sin(current * 1.17);
-        const opacity = alpha + .045 * Math.cos(angle - .45) + .025 * Math.sin(current);
+      persistentParticles.forEach(({ position, row, drift, radius, alpha, phase, bobRate }) => {
+        // 粒子从轨道一端进入、从另一端离开，再循环回到起点。
+        // 每颗粒子速度和相位略有差异，视觉上形成连续的点状流，而不是整群同步平移。
+        const progress = position + seconds * drift;
+        const wrapped = ((progress % 1) + 1) % 1;
+        const current = phase + seconds * bobRate;
+        const x = width * wrapped;
+        const y = 3.5 + row * .82 + 1.1 * Math.sin(current);
+        const opacity = alpha * (.78 + .22 * (.5 + .5 * Math.sin(current * 1.37)));
         ctx.beginPath();
-        ctx.arc(x * 2, y * 2, radius * (1 + .055 * Math.sin(current)) * 2, 0, Math.PI * 2);
+        ctx.arc(x * 2, y * 2, radius * (.86 + .18 * (.5 + .5 * Math.sin(current * 1.13))) * 2, 0, Math.PI * 2);
         ctx.fillStyle = `rgba(241,229,255,${opacity})`;
         ctx.fill();
       });
