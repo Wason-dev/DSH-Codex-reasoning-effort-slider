@@ -378,23 +378,28 @@ window.__ModuleLoader__.load({
       [.49, 21, -27, 1.6], [.53, 5, 37, 1.2], [.57, 20, -44, 1], [.60, 9, 43, 1.8],
       [.64, 12, -34, .8], [.69, 14, 26, 1.5], [.73, 21, 40, 1.1], [.77, 6, -38, .8],
       [.81, 18, 35, 1.1], [.85, 9, -32, 1.6], [.89, 21, 44, .8], [.93, 15, -41, 1.1],
-      [.96, 7, 29, 1.4], [.98, 19, 38, .8]
+      [.96, 7, 29, 1.4], [.98, 19, 38, .8],
+      [.045, 5, -34, .75], [.115, 22, 39, .9], [.165, 12, -29, .8],
+      [.225, 3, 35, .75], [.395, 23, -31, .85], [.615, 4, 38, .8]
     ].map(([position, row, speed, radius], index) => ({
       phase: Math.sign(speed) * Math.PI * (1 + position),
       spread: .375 + .074 * ((index * 7 % 17) / 16),
       rise: 5.1 + row * .22,
       rate: Math.abs(speed) * (.0104 + .0031 * (index % 4) / 3),
       center: .486 + .022 * Math.sin(index * 2.39),
-      radius, alpha: .39 + .33 * ((index * 11 % 19) / 18)
+      radius, alpha: .39 + .33 * ((index * 11 % 19) / 18),
+      weave: index * 1.731
     }));
     function drawPersistentParticles(ctx, width, seconds) {
-      persistentParticles.forEach(({ phase, spread, rise, rate, center, radius, alpha }) => {
+      persistentParticles.forEach(({ phase, spread, rise, rate, center, radius, alpha, weave }) => {
         const angle = phase + seconds * rate;
-        const x = width * (center + spread * Math.cos(angle));
-        const y = 13 + rise * Math.sin(angle);
-        const opacity = alpha + .055 * Math.cos(angle - .45);
+        // 叠加低幅度错相波，让粒子轻微交织，避免全部沿规则椭圆重复运动。
+        const current = seconds * rate * .62 + weave;
+        const x = width * (center + spread * Math.cos(angle) + .018 * Math.sin(current));
+        const y = 13 + rise * Math.sin(angle) + .85 * Math.sin(current * 1.17);
+        const opacity = alpha + .045 * Math.cos(angle - .45) + .025 * Math.sin(current);
         ctx.beginPath();
-        ctx.arc(x * 2, y * 2, radius * 2, 0, Math.PI * 2);
+        ctx.arc(x * 2, y * 2, radius * (1 + .055 * Math.sin(current)) * 2, 0, Math.PI * 2);
         ctx.fillStyle = `rgba(241,229,255,${opacity})`;
         ctx.fill();
       });
