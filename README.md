@@ -1,45 +1,60 @@
-# DSH Codex reasoning effort slider
+# DSH Codex Reasoning Effort Slider
 
-本插件为 DeepSeek Harness 桌面版添加 Codex 风格的推理强度滑块，并在滑块末端提供 Persistent 模式。
+在 DeepSeek Harness（DSH）桌面版的输入栏里切换模型、调节推理强度，或打开 **Persistent**，让模型判断哪些任务需要继续执行。
 
-推理档位会按当前模型支持的选项显示。Ultra 对应 DeepSeek 的 `max` 推理等级。左侧小闪电是智能体团队开关，开启后使用 DeepSeek Harness 的团队协作能力，可能增加后续用量，模型输出期间不能切换。
+[下载 Persistent 版 ZIP](https://github.com/Wason-dev/DSH-Codex-reasoning-effort-slider/archive/refs/heads/feat/persistent-auto-continue.zip) · [安装方法](#安装方法) · [查看原项目](https://github.com/bakabaicai/DSH-Codex-reasoning-effort-slider)
 
-Persistent 的粒子会从轨道一端进入、从另一端离开，沿整条轨道连续流动，并带有轻微的错相上下摆动、尺寸和亮度变化。智能体团队开启后，Persistent 粒子流速会同步加快。
+## 两种方式开启 Persistent
 
-## 效果预览
-
-**Persistent 模式（∞）**。开启后全局记住，在支持的模型上使用 `max`。没有进行中的 Goal 时，主会话收到直接用户输入后，会先用当前模型做一次不带工具的判断，再执行本步。判断使用本次请求和最近的用户／助手对话，所以「做」也能承接上一轮方案；不按字数或关键词分类。每次判断会多用一次模型请求。
-
-普通问答或只要方案时不建 Goal；需要多步执行和验收时由宿主创建原生 Goal，最多 12 个自动续轮。决策写入会话的 `plugin:dsh-codex-reasoning-effort-slider/decision` 记录。判断请求失败或响应无效时，原始请求仍会继续执行，但本轮不会自动创建 Goal。关闭 ∞ 只暂停插件创建的活动 Goal，不会清除手动 Goal。
-
-| Codex 原版 | 本插件 |
+| 拖到 ∞，按住约 1 秒 | 模型输出时直接点击 ∞ |
 | :---: | :---: |
-| ![Codex 原版](gif/Codex.gif) | ![本插件](gif/Deepseek%20Harness.gif) |
+| ![深色模式下从 High 拖过 Ultra，长按启用 Persistent，再选回 High](gif/Deepseek%20Harness.gif) | ![浅色模式下点击无穷按钮，显示「Persistent 将在下一轮启用」，再次点击退出](gif/Persistent-Next-Turn.gif) |
 
-
+上图用插件的实际界面和模拟会话录制。左图展示长按进度、旋钮合并和粒子流动，右图展示如何在保留当前回复的同时，为下一轮开启 Persistent。
 
 ## 安装方法
 
-在 DeepSeek Harness Desktop **0.2.0-rc.2 至 0.4.0-alpha.1** 通过测试。桌面版 **0.4.0-alpha.1** 需要读取本地链接包的兼容清单；通过 GitHub 或 npm 安装的包会按包内声明的 DSH 版本范围校验。其他更新版本尚未在本仓库验证。
+1. 下载并解压上方的 **Persistent 版 ZIP**。将含有 `package.json`、`client.js` 和 `persistent-decision.js` 的文件夹放到固定位置。
+2. 在 DSH 桌面版打开「插件」→「添加插件」，粘贴这个文件夹的完整路径。请勿选择 ZIP 或单个文件。
+3. 确认来源可信后，点击「安装」→「立即启用」。如有重启提示，按提示重启 DSH。
+4. 点击输入栏下方的模型名。选择支持 `max` 的模型后，滑块右侧会出现 **∞**。
 
-通过 Harness 官方的插件管理页面安装，无需命令行：
+本分支的 [兼容性声明](package.json) 包含 DSH `0.4.0-alpha.1`。本地链接安装还会受桌面版兼容清单影响。若安装时提示版本不兼容，请先核对 DSH 版本和下载的分支。
 
-1. 在本仓库下载插件
-2. 打开 DeepSeek Harness，点击侧边栏的 **插件 → 添加插件**。
-3. 在安装输入框中粘贴插件文件夹的**完整路径**，不是 ZIP 文件或 `package.json` 文件的路径，或是粘贴本仓库的地址。
-4. 阅读并勾选信任确认，点击 **安装**，完成后点击 **立即启用**。若提示需要重启，按提示重启 Harness。
-5. 点击会话输入栏下方的模型名称，若展开推理强度滑块则安装成功。
+## 滑块怎么用
 
-安装后不要移动或删除插件文件夹。
+| 操作 | 效果 |
+| --- | --- |
+| 拖动滑块 | 预览档位，松手选中。按模型支持情况显示 Off、Low、High 和 Ultra。 |
+| 选择 Ultra | DeepSeek 使用 `max` 推理强度。只想拉满推理时，选这一档即可。 |
+| 点击 ∞ 或拖到最右端长按 | 开启 Persistent。拖动时提前松手会取消启用。 |
+| 再点 ∞ 或选择普通档位 | 退出 Persistent。想降低推理强度时，直接选 High 或更低的档位。 |
+| 点击弹窗里的模型名或右上角的重置图标 | 模型名打开模型列表，重置图标恢复当前模型的默认档位。 |
+
+模型正在输出时，调整推理档位或切换 Persistent 会在**下一轮**生效。当前回复会继续生成。
+
+### Persistent 什么时候会自动续做？
+
+插件会全局记住开关，在支持的模型上使用 `max`。主会话没有未完成的目标（Goal）时，插件会把你的新请求和最近的对话交给当前模型判断。判断时不调用工具，也没有最短字数要求。
+
+- 「先给我一份修复方案」通常只会得到方案。
+- 看完方案后回复「做」，模型可以结合上文判断你已同意执行。若任务需要多步操作和验收，插件会创建 DSH 原生 Goal，最多自动续做 **12 轮**。
+
+**每次判断会多发一次模型请求**，可能增加等待时间和用量。判断超时、请求失败或返回格式无效时，原请求仍会执行，这一轮会跳过自动建 Goal。关闭 Persistent 只会暂停插件创建的活动 Goal，手动创建的 Goal 会保留。
+
+<details>
+<summary>查看判断记录</summary>
+
+在会话事件里查找 `plugin:dsh-codex-reasoning-effort-slider/decision`。其中 `mode` 为 `ordinary` 表示按普通请求处理，`persistent` 表示创建了目标。出现 `fallback: classifier-unavailable` 表示这次判断未能完成。
+
+</details>
+
+### 小闪电控制什么？
+
+左上角的小闪电控制 DSH 的**智能体团队**，仅在会话支持时显示。开启后，团队可以通过共享任务板协作，Ultra 和 Persistent 的粒子也会加速。团队协作可能增加用量。请等当前回复结束后再切换，关闭时需在 4 秒内再次点击确认。
 
 ## 更新与卸载
 
-修改插件文件后，彻底退出并重新打开 Harness，即可加载更新。
+本地链接安装后请保留插件目录。更新时用同一分支的新文件替换目录中的旧文件，再彻底退出并重新打开 DSH。临时停用或卸载可在「插件」页面操作。
 
-发布版本更新时，在 **插件** 页面卸载旧版本，再通过 **添加插件** 安装新版本并启用。
-
-卸载时，打开 **插件** 页面，找到 **DSH Codex reasoning effort slider**，进入详情后点击 **卸载** 并确认。只想暂时关闭时，关闭插件的启用开关即可。
-
-## 作者的话
-
-最近看到不少人把推理滑块拉满、打开 Fast，再给 Astra 发一句「你好」。我也看到有人为 DeepSeek Harness 移植了滑块，不过想做一个更接近 Codex 桌面版的版本，于是就有了这个插件。希望大家用得愉快，也欢迎在右上角为本仓库点一颗 Star，谢谢！
+本项目基于 [bakabaicai 的原版滑块](https://github.com/bakabaicai/DSH-Codex-reasoning-effort-slider) 开发，采用 [MIT 许可](LICENSE)。[查看 Codex 桌面版参考动图](gif/Codex.gif)
