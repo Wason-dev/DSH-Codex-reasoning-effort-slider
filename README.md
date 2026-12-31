@@ -15,7 +15,7 @@
 
 ## Persistent 开发版预览
 
-| 拖到 ∞，按住约 1 秒 | 模型输出时直接点击 ∞ |
+| 拖到 ∞，按住约 1 秒 | 直接点击 ∞ |
 | :---: | :---: |
 | ![深色模式下从 High 拖过 Ultra，长按启用 Persistent，再选回 High](https://raw.githubusercontent.com/Wason-dev/DSH-Codex-reasoning-effort-slider/d048d38872d461332fa8c95feb99eb35a36743da/gif/Deepseek%20Harness.gif) | ![浅色模式下点击无穷按钮，显示「Persistent 将在下一轮启用」，再次点击退出](https://raw.githubusercontent.com/Wason-dev/DSH-Codex-reasoning-effort-slider/d048d38872d461332fa8c95feb99eb35a36743da/gif/Persistent-Next-Turn.gif) |
 
